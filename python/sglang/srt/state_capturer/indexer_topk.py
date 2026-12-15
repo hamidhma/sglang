@@ -1,8 +1,6 @@
 import logging
 from typing import Optional
 
-import numpy as np
-import pybase64
 import torch
 
 from sglang.srt.configs.model_config import (
@@ -20,6 +18,7 @@ from sglang.srt.runtime_context import (
     is_scheduler_io_rank,
 )
 from sglang.srt.state_capturer.base import BaseTopkCapturer
+from sglang.srt.state_capturer.indexer_topk_codec import decode_indexer_topk
 from sglang.srt.utils.device import is_hip
 
 logger = logging.getLogger(__name__)
@@ -129,14 +128,9 @@ def maybe_capture_indexer_topk(
 
 
 def extract_indexer_topk_from_meta_info(data):
-    # Mirrors extract_routed_experts_from_meta_info: indices are returned as
-    # base64-encoded int32 bytes. Caller reshapes to (seqlen-1, num_indexer_layers,
-    # index_topk).
-    indexer_topk_base64 = data["meta_info"].get("indexer_topk", None)
-    indexer_topk = np.frombuffer(
-        pybase64.b64decode(indexer_topk_base64.encode("utf-8")), dtype=np.int32
-    )
-    return indexer_topk
+    # Flat int32 ids of either wire format (see indexer_topk_codec); the caller
+    # reshapes to (seqlen-1, num_indexer_layers, index_topk).
+    return decode_indexer_topk(data["meta_info"]["indexer_topk"])
 
 
 def create_indexer_capturer(

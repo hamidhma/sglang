@@ -722,6 +722,18 @@ def indexer_slots_at(config, layer_ids: List[int]) -> List[int]:
     )
 
 
+def indexer_block_ratio(config) -> int:
+    """Tokens per id the captured indexer picks from: a token at position p
+    picks among (p + 1) // ratio ids (DSA tokens, or DSv4 C4 compressed blocks)."""
+    if is_deepseek_dsa(config):
+        return 1
+    if is_deepseek_v4(config):
+        return 4
+    raise ValueError(
+        f"The indexer top-k of {_hf_arch(config)} has no known block ratio."
+    )
+
+
 class ModelConfig:
     def __init__(
         self,

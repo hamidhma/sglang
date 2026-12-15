@@ -288,6 +288,26 @@ def check_routed_experts_forcing_server_args(server_args: Any) -> None:
         )
 
 
+def check_indexer_topk_encoding_server_args(server_args: Any) -> None:
+    """Reject server options that the rice indexer top-k encoding does not support."""
+    cfg = resolving_view(server_args)
+    if cfg.indexer_topk_encoding != "rice":
+        return
+    if not cfg.enable_return_indexer_topk:
+        raise ValueError(
+            "--indexer-topk-encoding rice requires --enable-return-indexer-topk"
+        )
+    # Only the detokenizer encodes rice; these paths serialize rows elsewhere.
+    if cfg.skip_tokenizer_init:
+        raise ValueError(
+            "--indexer-topk-encoding rice is not supported with --skip-tokenizer-init"
+        )
+    if cfg.output_store_backend != "none":
+        raise ValueError(
+            "--indexer-topk-encoding rice is not supported with --output-store-backend"
+        )
+
+
 def validate_response_store(server_args: Any) -> None:
     cfg = resolving_view(server_args)
     if cfg.enable_response_store and cfg.disaggregation_mode != "null":
@@ -622,6 +642,7 @@ def check_server_args(server_args: Any):
     check_watermark_server_args(server_args)
 
     check_routed_experts_forcing_server_args(server_args)
+    check_indexer_topk_encoding_server_args(server_args)
 
     check_load_publish_args(server_args)
     warn_multi_node_kv_events(server_args)

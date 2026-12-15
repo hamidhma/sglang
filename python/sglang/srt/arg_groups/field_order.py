@@ -590,5 +590,6 @@ POSITIONAL_FIELD_ORDER = (
     "routed_experts_encoding",
     "enable_routed_experts_forcing",
     "routed_experts_forcing_max_tokens",
+    "indexer_topk_encoding",
 )
 # fmt: on
