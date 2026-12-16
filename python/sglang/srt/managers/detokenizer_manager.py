@@ -20,15 +20,14 @@ from collections import defaultdict
 from typing import Dict, List, Optional, Tuple, Union
 
 import psutil
-import pybase64
 import setproctitle
-import torch
 import zmq
 
 from sglang.srt.beam_search.output import (
     decode_beam_search_output,
     is_beam_search_batch,
 )
+from sglang.srt.configs.model_config import indexer_block_ratio
 from sglang.srt.environ import envs
 from sglang.srt.hf_transformers import get_tokenizer
 from sglang.srt.kv_canary.perturb.detokenizer import (
@@ -61,9 +60,11 @@ from sglang.srt.runtime_context import (
     get_model,
     get_observability,
     get_serving,
+    process_model_config,
     publish,
 )
 from sglang.srt.server_args import PortArgs, ServerArgs
+from sglang.srt.state_capturer.indexer_topk_codec import RICE, IndexerTopkEncoder
 from sglang.srt.state_capturer.routed_experts_codec import RoutedExpertsEncoder
 from sglang.srt.utils import (
     configure_gc_logging,
@@ -97,6 +98,7 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
         self.init_running_status(server_args)
 
         self.init_routed_experts_encoder()
+        self.init_indexer_topk_encoder()
 
         # Init dispatcher
         self.init_request_dispatcher()
@@ -158,6 +160,17 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
     def init_routed_experts_encoder(self):
         self.routed_experts_encoder = RoutedExpertsEncoder(
             get_exec().features.routed_experts_encoding
+        )
+
+    def init_indexer_topk_encoder(self):
+        encoding = get_exec().features.indexer_topk_encoding
+        block_ratio = (
+            indexer_block_ratio(process_model_config().hf_text_config)
+            if encoding == RICE
+            else 0
+        )
+        self.indexer_topk_encoder = IndexerTopkEncoder(
+            encoding=encoding, block_ratio=block_ratio
         )
 
     def init_request_dispatcher(self):
@@ -379,25 +392,6 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
         return output_strs
 
     @staticmethod
-    def _b64_encode_per_request(
-        data_list: Optional[List[Optional[torch.Tensor]]],
-    ) -> Optional[List[Optional[str]]]:
-        """Encode a per-request list of tensors as base64 strings, off the
-        tokenizer hot path. Returns None when the input is None; per-item None
-        stays None.
-        """
-        if data_list is None:
-            return None
-        return [
-            (
-                pybase64.b64encode(item.numpy().tobytes()).decode("utf-8")
-                if item is not None
-                else None
-            )
-            for item in data_list
-        ]
-
-    @staticmethod
     def _route_rows(
         recv_obj: BatchTokenIDOutput, headers: List[Optional[DetokenizeHeader]]
     ) -> List[Optional[str]]:
@@ -443,7 +437,9 @@ class DetokenizerManager(MultiHttpWorkerDetokenizerMixin):
             routed_experts = self.routed_experts_encoder.encode_per_request(
                 recv_obj.routed_experts
             )
-            indexer_topk = self._b64_encode_per_request(recv_obj.indexer_topk)
+            indexer_topk = self.indexer_topk_encoder.encode_per_request(
+                recv_obj.indexer_topk
+            )
             routed_experts_raw = indexer_topk_raw = None
         return BatchStrOutput(
             rids=recv_obj.rids,

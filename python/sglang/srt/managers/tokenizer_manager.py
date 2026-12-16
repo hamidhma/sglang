@@ -225,6 +225,9 @@ from sglang.srt.server_args import (
 from sglang.srt.speculative.spec_decoding_metrics import (
     populate_spec_info,
 )
+from sglang.srt.state_capturer.indexer_topk_codec import (
+    payload_format as indexer_topk_payload_format,
+)
 from sglang.srt.state_capturer.routed_experts_codec import RoutedExpertsEncoder
 from sglang.srt.utils import (
     configure_gc_logging,
@@ -3196,7 +3199,11 @@ class TokenizerManager(TokenizerControlMixin, TokenizerManagerScoreMixin):
                 if indexer_topk is not None and collector is not None:
                     collector.indexer_topk = indexer_topk
                 elif indexer_topk is not None:
-                    meta_info["indexer_topk"] = _encode_replay_output(indexer_topk)
+                    indexer_topk = _encode_replay_output(indexer_topk)
+                    meta_info["indexer_topk"] = indexer_topk
+                    meta_info["indexer_topk_format"] = indexer_topk_payload_format(
+                        indexer_topk
+                    )
                     if recv_obj.indexer_topk_num_layers is not None:
                         meta_info["indexer_topk_num_layers"] = (
                             recv_obj.indexer_topk_num_layers

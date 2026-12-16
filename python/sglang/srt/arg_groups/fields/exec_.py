@@ -204,6 +204,18 @@ class ExecFeatures(msgspec.Struct):
         "Enable returning indexer topk indices of layers with indexer with "
         "responses. Not supported with pipeline parallelism.",
     ] = False
+    indexer_topk_encoding: A[
+        str,
+        Arg(
+            help="Wire encoding of returned indexer top-k. `base64_int32`: raw int32 "
+            "rows in capture order. `rice`: an indexer-rice-v2 blob: ids as sorted "
+            "sets, each token coded alone, about 10x smaller. DeepSeek DSA and "
+            "DeepSeek-V4 indexers only; not supported with --skip-tokenizer-init or "
+            "--output-store-backend. meta_info['indexer_topk_format'] names each "
+            "response's format; see sglang.srt.state_capturer.indexer_topk_codec.",
+            choices=["base64_int32", "rice"],
+        ),
+    ] = "base64_int32"
     enable_encoder_swa_bounded_replay: A[
         bool,
         "DeepSeek-V4.1 encoder SWA bounded replay: cache Main KV and Indexer keys only, "

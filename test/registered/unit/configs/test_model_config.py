@@ -21,6 +21,7 @@ from sglang.srt.configs.model_config import (
     ModelConfig,
     get_hybrid_layer_ids,
     get_num_indexer_layers,
+    indexer_block_ratio,
     indexer_slots_at,
     is_embedding_gemma,
     is_embedding_nemotron3,
@@ -157,6 +158,19 @@ class TestIndexerSlotsAt(CustomTestCase):
         )
         with self.assertRaisesRegex(ValueError, "cannot be split by layer"):
             indexer_slots_at(other, [2])
+
+    def test_block_ratio_refuses_kimi_although_it_counts_as_dsa(self):
+        """Rice needs a known count rule; Kimi-K3.1 must fail at startup, not run unchecked."""
+        for arch, ratio in [
+            ("DeepseekV32ForCausalLM", 1),
+            ("DeepseekV4ForCausalLM", 4),
+        ]:
+            config = SimpleNamespace(architectures=[arch], index_topk=8)
+            self.assertEqual(indexer_block_ratio(config), ratio)
+        for arch in ("KimiLinearForCausalLM", "KimiK31ForConditionalGeneration"):
+            config = SimpleNamespace(architectures=[arch], index_topk=8)
+            with self.assertRaisesRegex(ValueError, "no known block ratio"):
+                indexer_block_ratio(config)
 
 
 class TestEmbeddingGemmaConfig(CustomTestCase):
