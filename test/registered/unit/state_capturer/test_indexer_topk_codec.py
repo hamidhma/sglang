@@ -1,6 +1,7 @@
 """The rice wire format of returned indexer top-k (indexer_rice, indexer_topk_codec)."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -150,6 +151,26 @@ class TestIndexerRice(CustomTestCase):
                 indexer_rice.encode(padded, 20, **kw),
             )
 
+    def test_groups_keep_unrelated_layers_under_the_token_size_limit(self):
+        """DeepSeek V3.2's 61 layers x 2048 ids pass 64 KiB per token when layers share few
+        ids; a refused token would send the whole request as int32."""
+        num_ids, layers, topk = 100_000, 61, 2048
+        rng = np.random.default_rng(0)
+        rows = np.stack(
+            [rng.choice(num_ids, topk, replace=False) for _ in range(layers)]
+        ).astype(np.int32)[None]
+        kw = dict(start=num_ids - 1, ratio=DSA_RATIO)
+        with self.assertRaisesRegex(ValueError, "64 KiB"):
+            indexer_rice.encode(rows, **kw)
+
+        starts = indexer_rice.group_starts_within_limit(
+            num_layers=layers, topk=topk, num_ids=num_ids
+        )
+        blob = indexer_rice.encode(rows, group_starts=starts, **kw)
+        np.testing.assert_array_equal(
+            indexer_rice.decode(blob), indexer_rice.sorted_rows(rows)
+        )
+
 
 class TestIndexerTopkCodec(CustomTestCase):
     def test_rice_split_into_jobs_decodes_to_the_sorted_rows(self):
@@ -164,6 +185,19 @@ class TestIndexerTopkCodec(CustomTestCase):
                     codec.decode_indexer_topk(payload).reshape(rows.shape),
                     indexer_rice.sorted_rows(rows),
                 )
+
+    def test_the_encoder_splits_layers_that_would_pass_the_token_size_limit(self):
+        """With a limit below three layers' bytes the request must still go out as rice."""
+        rows = _rows(1000, DSA_RATIO)
+        with mock.patch.object(indexer_rice, "_MAX_TOKEN_BYTES", 40):
+            with self.assertRaisesRegex(ValueError, "64 KiB"):
+                indexer_rice.encode(rows, 0, ratio=DSA_RATIO)
+            payload = _encoder(DSA_RATIO).encode(rows)
+        self.assertEqual(codec.payload_format(payload), codec.RICE)
+        np.testing.assert_array_equal(
+            codec.decode_indexer_topk(payload).reshape(rows.shape),
+            indexer_rice.sorted_rows(rows),
+        )
 
     def test_rows_rice_refuses_fall_back_to_base64_int32(self):
         """A request whose rows break the count rule still gets its exact rows, as int32."""

@@ -724,8 +724,10 @@ def indexer_slots_at(config, layer_ids: List[int]) -> List[int]:
 
 def indexer_block_ratio(config) -> int:
     """Tokens per id the captured indexer picks from: a token at position p
-    picks among (p + 1) // ratio ids (DSA tokens, or DSv4 C4 compressed blocks)."""
-    if is_deepseek_dsa(config):
+    picks among (p + 1) // ratio ids (DSA tokens, or DSv4 C4 compressed blocks).
+
+    Kimi-K3.1 counts as DSA elsewhere, but its rows were never checked against this rule."""
+    if is_deepseek_dsa(config) and not is_kimi_k31(config):
         return 1
     if is_deepseek_v4(config):
         return 4

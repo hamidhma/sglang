@@ -82,16 +82,24 @@ class IndexerTopkEncoder:
         return [self.encode(rows) if rows is not None else None for rows in rows_list]
 
     def _encode_rice(self, rows: np.ndarray) -> np.ndarray:
-        starts = range(0, len(rows), _ROWS_PER_JOB)
+        num_tokens, num_layers, topk = rows.shape
         ratio = self._block_ratio
+        # Every job of a request must use the same layer groups. DSv4 rows fit in one.
+        group_starts = indexer_rice.group_starts_within_limit(
+            num_layers=num_layers, topk=topk, num_ids=num_tokens // ratio
+        )
         jobs = [
             self._pool.submit(
-                indexer_rice.encode_chunk, rows[s : s + _ROWS_PER_JOB], s, ratio=ratio
+                indexer_rice.encode_chunk,
+                rows[s : s + _ROWS_PER_JOB],
+                s,
+                ratio=ratio,
+                group_starts=group_starts,
             )
-            for s in starts
+            for s in range(0, num_tokens, _ROWS_PER_JOB)
         ]
         if not jobs:
-            return indexer_rice.encode(rows, 0, ratio=ratio)
+            return indexer_rice.encode(rows, 0, ratio=ratio, group_starts=group_starts)
         return indexer_rice.pack([job.result() for job in jobs])
 
 

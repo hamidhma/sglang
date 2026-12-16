@@ -38,6 +38,7 @@ Blob layout (1-D uint8, little endian)::
 
 from __future__ import annotations
 
+import math
 import struct
 from typing import Optional, Sequence
 
@@ -70,6 +71,23 @@ def _layer_groups(num_layers: int, group_starts: Optional[Sequence[int]]) -> Gro
     if starts[0] < 0:
         raise ValueError("group starts must be >= 0")
     return tuple(zip(starts, starts[1:] + [num_layers]))
+
+
+def group_starts_within_limit(
+    *, num_layers: int, topk: int, num_ids: int
+) -> tuple[int, ...]:
+    """Group starts under which no token of rows picking among at most ``num_ids`` ids
+    can pass the 64 KiB a token may take in one group.
+
+    A layer takes most when none of its n ids are in the layer below: an n-bit drop mask,
+    then the gaps of m = min(n, N - n) adds that sum to at most N - n, which Rice codes in
+    under m * (3 + log2((N - n) / m)) bits. 64 bits cover the mode bit and 4-bit k's.
+    """
+    n = min(topk, num_ids)
+    m = min(n, num_ids - n)
+    gap_bits = m * (3 + math.log2((num_ids - n) / m)) if m else 0
+    layers = int(_MAX_TOKEN_BYTES * 8 / (n + gap_bits + 64))
+    return tuple(range(0, num_layers, max(1, layers)))
 
 
 # ---------------------------------------------------------------- parse
@@ -430,13 +448,13 @@ def decode(
     *,
     layers: Optional[tuple[int, int]] = None,
     tokens: Optional[tuple[int, int]] = None,
-    parallel: bool = True,
+    parallel: bool = False,
 ) -> np.ndarray:
     """Rows [t1 - t0, l1 - l0, K] int32 of the ``[start, end)`` ``layers`` and
     ``tokens`` ranges (default: all), ids sorted ascending, -1 padded.
 
-    Only the groups that overlap ``layers`` are read. ``parallel`` uses all cores;
-    it must not run from several threads at once (use ``parallel=False`` there).
+    Only the groups that overlap ``layers`` are read. ``parallel`` uses all cores
+    and must not run from several threads at once.
     """
     b = _as_u8(blob)
     info = parse(b)
